@@ -1,0 +1,6 @@
+---
+common_timezone: "Europe/Moscow"
+
+# Общие каталоги проекта на сервере приложения.
+app_base_dir: /opt/bulletins
+app_network_name: bulletins-net

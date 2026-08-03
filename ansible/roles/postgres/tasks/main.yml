@@ -1,0 +1,45 @@
+---
+- name: Ensure application network exists
+  community.docker.docker_network:
+    name: "{{ postgres_network_name }}"
+    state: present
+
+- name: Ensure postgres data directory exists
+  ansible.builtin.file:
+    path: "{{ postgres_data_dir }}"
+    state: directory
+  # Права намеренно не задаются: postgres выставляет на каталоге данных 0700,
+  # и принудительный mode ломал бы идемпотентность.
+
+- name: Pull postgres image
+  community.docker.docker_image:
+    name: "{{ postgres_image }}"
+    source: pull
+
+- name: Run postgres container
+  community.docker.docker_container:
+    name: "{{ postgres_container_name }}"
+    image: "{{ postgres_image }}"
+    state: started
+    restart_policy: "{{ postgres_restart_policy }}"
+    env:
+      POSTGRES_DB: "{{ postgres_db_name }}"
+      POSTGRES_USER: "{{ postgres_user }}"
+      POSTGRES_PASSWORD: "{{ postgres_password }}"
+    volumes:
+      - "{{ postgres_data_dir }}:/var/lib/postgresql/data"
+    networks:
+      - name: "{{ postgres_network_name }}"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U {{ postgres_user }} -d {{ postgres_db_name }}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+- name: Wait for postgres to become healthy
+  community.docker.docker_container_info:
+    name: "{{ postgres_container_name }}"
+  register: postgres_info
+  until: postgres_info.container.State.Health.Status == "healthy"
+  retries: 30
+  delay: 5

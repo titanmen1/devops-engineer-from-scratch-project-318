@@ -1,0 +1,13 @@
+# Ansible Vault
+.vault_pass
+.vault_pass.txt
+
+# Роли, устанавливаемые через ansible-galaxy
+ansible/roles/geerlingguy.*
+
+# Terraform (локальный инструмент, вне зоны проверки)
+terraform/
+
+# IDE и системные файлы
+.idea/
+.DS_Store

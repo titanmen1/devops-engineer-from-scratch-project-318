@@ -1,0 +1,26 @@
+---
+- name: Application server
+  hosts: app
+  become: true
+  gather_facts: true
+
+  roles:
+    # Базовая подготовка: пакеты, таймзона, каталоги проекта.
+    - role: common
+      tags: [setup, common]
+
+    # Docker и docker compose.
+    - role: geerlingguy.docker
+      tags: [setup, docker]
+
+    # PostgreSQL в контейнере.
+    - role: postgres
+      tags: [setup, postgres]
+
+    # Приложение из ghcr.io.
+    - role: app
+      tags: [deploy, app]
+
+    # Reverse proxy и раздача статики.
+    - role: nginx
+      tags: [deploy, nginx]

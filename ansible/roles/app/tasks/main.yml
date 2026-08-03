@@ -1,0 +1,105 @@
+---
+- name: Log in to container registry
+  community.docker.docker_login:
+    registry_url: "{{ app_registry }}"
+    username: "{{ app_registry_username }}"
+    password: "{{ app_registry_password }}"
+  when:
+    - app_registry | length > 0
+    - app_registry_username | length > 0
+    - app_registry_password | length > 0
+
+- name: Create host directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ [app_release_dir] + app_host_dirs }}"
+
+- name: Pull application image
+  community.docker.docker_image:
+    name: "{{ app_image }}"
+    source: pull
+    force_source: true
+
+- name: Resolve pulled image id
+  community.docker.docker_image_info:
+    name: "{{ app_image }}"
+  register: app_image_info
+
+- name: Read previously deployed image id
+  ansible.builtin.slurp:
+    src: "{{ app_release_dir }}/current_image"
+  register: app_previous_image_raw
+  failed_when: false
+
+- name: Define deployed image ids
+  ansible.builtin.set_fact:
+    app_current_image_id: "{{ app_image_info.images[0].Id }}"
+    app_previous_image_id: >-
+      {{ (app_previous_image_raw.content | b64decode | trim)
+         if app_previous_image_raw.content is defined else '' }}
+
+- name: Extract static assets from image
+  when:
+    - app_extract_static | bool
+    - app_current_image_id != app_previous_image_id
+  block:
+    - name: Ensure static destination directory exists
+      ansible.builtin.file:
+        path: "{{ app_static_dest }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy static assets to host
+      community.docker.docker_container:
+        name: "{{ app_container_name }}_static"
+        image: "{{ app_image }}"
+        # Команда должна прийти в sh одной строкой, иначе -c получит только "cp".
+        entrypoint: ["/bin/sh", "-c"]
+        command: ["cp -r {{ app_static_src_path }}/. /output"]
+        volumes:
+          - "{{ app_static_dest }}:/output"
+        detach: false
+        cleanup: true
+        state: started
+      register: app_static_copy
+      failed_when: app_static_copy.status | default(1) != 0
+
+- name: Run application container
+  community.docker.docker_container:
+    name: "{{ app_container_name }}"
+    image: "{{ app_image }}"
+    state: started
+    restart_policy: "{{ app_restart_policy }}"
+    published_ports: "{{ app_ports }}"
+    env: "{{ app_env }}"
+    volumes: "{{ app_mounts }}"
+    networks: "{{ app_networks }}"
+    log_driver: json-file
+    log_options:
+      max-size: "10m"
+      max-file: "3"
+
+- name: Save previous image id
+  ansible.builtin.copy:
+    dest: "{{ app_release_dir }}/previous_image"
+    content: "{{ app_previous_image_id }}\n"
+    mode: "0644"
+  when: app_previous_image_id | length > 0
+
+- name: Save current image id
+  ansible.builtin.copy:
+    dest: "{{ app_release_dir }}/current_image"
+    content: "{{ app_current_image_id }}\n"
+    mode: "0644"
+
+- name: Wait for application health endpoint
+  ansible.builtin.uri:
+    url: "{{ app_health_url }}"
+    status_code: 200
+  register: app_health
+  until: app_health.status == 200
+  retries: "{{ app_health_retries }}"
+  delay: "{{ app_health_delay }}"
+  changed_when: false

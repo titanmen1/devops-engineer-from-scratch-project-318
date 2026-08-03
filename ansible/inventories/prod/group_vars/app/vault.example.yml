@@ -1,0 +1,13 @@
+---
+# Шаблон секретов. Реальные значения хранятся в vault.yml,
+# зашифрованном ansible-vault (см. `make vault-edit` и README).
+
+vault_postgres_user: bulletins
+vault_postgres_password: change_me
+
+vault_storage_s3_bucket: bulletins-318-media
+vault_storage_s3_region: ru-central1
+vault_storage_s3_endpoint: https://storage.yandexcloud.net
+vault_storage_s3_accesskey: YCAJE_change_me
+vault_storage_s3_secretkey: YCM_change_me
+vault_storage_s3_cdnurl: https://storage.yandexcloud.net/bulletins-318-media

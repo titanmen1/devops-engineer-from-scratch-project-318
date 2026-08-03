@@ -1,0 +1,36 @@
+ANSIBLE_DIR := ansible
+PLAYBOOK := playbooks/site.yml
+VAULT_FILE := inventories/prod/group_vars/app/vault.yml
+
+.PHONY: install ping setup deploy provision logs vault-create vault-edit vault-view lint
+
+# Установка зависимостей Ansible (роли и коллекции).
+install:
+	ansible-galaxy role install -r requirements.yml -p $(ANSIBLE_DIR)/roles
+	ansible-galaxy collection install -r requirements.yml
+
+# Проверка связи с серверами из инвентаря.
+ping:
+	cd $(ANSIBLE_DIR) && ansible all -m ping
+
+# Подготовка сервера: базовые пакеты, Docker, PostgreSQL.
+setup:
+	cd $(ANSIBLE_DIR) && ansible-playbook $(PLAYBOOK) --tags setup
+# Деплой приложения и настройка Nginx.
+deploy:
+	cd $(ANSIBLE_DIR) && ansible-playbook $(PLAYBOOK) --tags deploy
+# Полный прогон плейбука.
+provision:
+	cd $(ANSIBLE_DIR) && ansible-playbook $(PLAYBOOK)
+# Логи контейнера приложения.
+logs:
+	cd $(ANSIBLE_DIR) && ansible app -a "docker logs --tail 100 bulletins" --become
+
+vault-create:
+	cd $(ANSIBLE_DIR) && ansible-vault create $(VAULT_FILE)
+vault-edit:
+	cd $(ANSIBLE_DIR) && ansible-vault edit $(VAULT_FILE)
+vault-view:
+	cd $(ANSIBLE_DIR) && ansible-vault view $(VAULT_FILE)
+lint:
+	ansible-lint $(ANSIBLE_DIR)

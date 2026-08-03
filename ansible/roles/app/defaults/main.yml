@@ -1,0 +1,25 @@
+---
+app_image: hello-world:latest
+app_container_name: bulletins
+
+app_restart_policy: unless-stopped
+app_networks: []
+app_ports: []
+app_env: {}
+
+app_host_dirs: []
+app_mounts: []
+
+app_extract_static: false
+app_static_src_path: "/app/frontend-dist"
+app_static_dest: "/opt/bulletins/static"
+
+app_release_dir: "/opt/bulletins/release"
+
+app_registry: ""
+app_registry_username: ""
+app_registry_password: ""
+
+app_health_url: "http://127.0.0.1:9090/actuator/health"
+app_health_retries: 30
+app_health_delay: 5

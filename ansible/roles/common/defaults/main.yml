@@ -1,0 +1,11 @@
+---
+common_timezone: "UTC"
+
+common_packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - jq
+  - lsb-release
+  - net-tools
+  - unzip
