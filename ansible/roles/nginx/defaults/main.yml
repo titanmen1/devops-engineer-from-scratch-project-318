@@ -14,3 +14,18 @@ nginx_management_port: 9090
 nginx_serve_static: true
 nginx_static_root: "/opt/bulletins/static"
 nginx_static_index: "index.html"
+
+# Access-лог в JSON нужен для дальнейшей отправки в Loki.
+nginx_json_logs: true
+nginx_access_log: "/var/log/nginx/access.log"
+nginx_error_log: "/var/log/nginx/error.log"
+
+# Кто может обращаться к метрикам (/actuator/ и /node-metrics).
+# По умолчанию — только localhost; сервер мониторинга добавляется в group_vars.
+nginx_metrics_allowed_cidrs:
+  - "127.0.0.1"
+
+# Проброс метрик Node Exporter, который слушает только на loopback.
+nginx_node_exporter_enabled: true
+nginx_node_exporter_port: 9100
+nginx_node_metrics_path: "/node-metrics"

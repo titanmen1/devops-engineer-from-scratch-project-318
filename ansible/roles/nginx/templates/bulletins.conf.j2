@@ -1,8 +1,76 @@
+{% macro proxy_headers() %}
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+{%- endmacro %}
+{% macro app_locations() %}
+    location /api/ {
+{{ proxy_headers() }}
+        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
+    }
+
+    location /swagger-ui/ {
+{{ proxy_headers() }}
+        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
+    }
+
+    location /v3/api-docs {
+{{ proxy_headers() }}
+        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
+    }
+
+    # Health и метрики приложения с management-порта.
+    # Доступ только для localhost и сервера мониторинга.
+    location /actuator/ {
+{% for cidr in nginx_metrics_allowed_cidrs %}
+        allow {{ cidr }};
+{% endfor %}
+        deny all;
+
+{{ proxy_headers() }}
+        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_management_port }};
+    }
+
+{% if nginx_node_exporter_enabled | bool %}
+    # Системные метрики хоста: Node Exporter слушает только loopback.
+    location = {{ nginx_node_metrics_path }} {
+{% for cidr in nginx_metrics_allowed_cidrs %}
+        allow {{ cidr }};
+{% endfor %}
+        deny all;
+
+{{ proxy_headers() }}
+        proxy_pass http://127.0.0.1:{{ nginx_node_exporter_port }}/metrics;
+    }
+{% endif %}
+
+{% if nginx_serve_static | bool %}
+    root {{ nginx_static_root }};
+    index {{ nginx_static_index }};
+
+    location / {
+        try_files $uri $uri/ /{{ nginx_static_index }};
+    }
+{% else %}
+    location / {
+{{ proxy_headers() }}
+        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
+    }
+{% endif %}
+{%- endmacro %}
 server {
     listen {{ nginx_listen_port }};
     server_name {{ nginx_server_name }};
 
     client_max_body_size 25m;
+
+{% if nginx_json_logs | bool %}
+    access_log {{ nginx_access_log }} json_combined;
+{% else %}
+    access_log {{ nginx_access_log }};
+{% endif %}
+    error_log {{ nginx_error_log }} warn;
 
     location ^~ /.well-known/acme-challenge/ {
         root {{ nginx_acme_webroot }};
@@ -15,63 +83,14 @@ server {
         return 301 https://$host$request_uri;
     }
 {% else %}
-    location /api/ {
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
-    }
-
-    location /swagger-ui/ {
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
-    }
-
-    location /v3/api-docs {
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
-    }
-
-    location /actuator/ {
-        allow 127.0.0.1;
-        deny all;
-
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_management_port }};
-    }
-
-{% if nginx_serve_static | bool %}
-    root {{ nginx_static_root }};
-    index {{ nginx_static_index }};
-
-    location / {
-        try_files $uri $uri/ /{{ nginx_static_index }};
-    }
-{% else %}
-    location / {
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
-    }
-{% endif %}
+{{ app_locations() }}
 {% endif %}
 }
 
 {% if nginx_enable_https | bool %}
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
     server_name {{ nginx_server_name }};
 
     ssl_certificate {{ nginx_ssl_certificate }};
@@ -83,56 +102,13 @@ server {
 
     client_max_body_size 25m;
 
-    location /api/ {
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
-    }
-
-    location /swagger-ui/ {
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
-    }
-
-    location /v3/api-docs {
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
-    }
-
-    location /actuator/ {
-        allow 127.0.0.1;
-        deny all;
-
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_management_port }};
-    }
-
-{% if nginx_serve_static | bool %}
-    root {{ nginx_static_root }};
-    index {{ nginx_static_index }};
-
-    location / {
-        try_files $uri $uri/ /{{ nginx_static_index }};
-    }
+{% if nginx_json_logs | bool %}
+    access_log {{ nginx_access_log }} json_combined;
 {% else %}
-    location / {
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://{{ nginx_backend_host }}:{{ nginx_backend_port }};
-    }
+    access_log {{ nginx_access_log }};
 {% endif %}
+    error_log {{ nginx_error_log }} warn;
+
+{{ app_locations() }}
 }
 {% endif %}

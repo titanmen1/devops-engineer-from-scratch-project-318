@@ -22,7 +22,9 @@ app_networks:
 
 app_ports:
   - "8080:8080"
-  - "9090:9090"
+  # Management-порт публикуется только на localhost: наружу метрики и health
+  # отдаёт Nginx, ограничивая доступ подсетью мониторинга.
+  - "127.0.0.1:9090:9090"
 
 app_host_dirs:
   - "{{ app_base_dir }}/data/bulletin-images"
@@ -52,6 +54,10 @@ app_env:
   # ВМ минимальной конфигурации, поэтому heap ограничен явно.
   JDK_JAVA_OPTIONS: "-Xmx512m"
 
+# --- Node Exporter ----------------------------------------------------------
+node_exporter_listen_address: "127.0.0.1"
+node_exporter_port: 9100
+
 # --- Nginx ------------------------------------------------------------------
 nginx_server_name: "{{ ansible_host }}"
 nginx_backend_port: 8080
@@ -59,3 +65,9 @@ nginx_management_port: 9090
 nginx_serve_static: true
 nginx_static_root: "{{ app_static_dest }}"
 nginx_enable_https: false
+nginx_json_logs: true
+
+# /actuator/ доступен с самой машины и из подсети, где стоит сервер мониторинга.
+nginx_metrics_allowed_cidrs:
+  - "127.0.0.1"
+  - "{{ monitoring_subnet_cidr }}"

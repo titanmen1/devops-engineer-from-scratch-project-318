@@ -1,0 +1,15 @@
+---
+node_exporter_image: prom/node-exporter:v1.8.2
+node_exporter_container_name: node-exporter
+node_exporter_restart_policy: unless-stopped
+
+# Слушаем только loopback: публичный IP в Yandex Cloud транслируется one-to-one
+# на внутренний, поэтому привязка к внутреннему адресу оставила бы порт открытым
+# в интернет. Наружу метрики отдаёт Nginx с фильтрацией по подсети.
+node_exporter_listen_address: "127.0.0.1"
+node_exporter_port: 9100
+
+# Коллекторы сверх набора по умолчанию: systemd даёт состояние системных сервисов.
+node_exporter_extra_args:
+  - "--collector.systemd"
+  - "--collector.processes"

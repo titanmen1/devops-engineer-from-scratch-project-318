@@ -31,6 +31,14 @@
     state: absent
   notify: Reload nginx
 
+- name: Deploy JSON log format
+  ansible.builtin.template:
+    src: json_log.conf.j2
+    dest: /etc/nginx/conf.d/json_log.conf
+    mode: "0644"
+  when: nginx_json_logs | bool
+  notify: Reload nginx
+
 - name: Deploy nginx site config
   ansible.builtin.template:
     src: bulletins.conf.j2

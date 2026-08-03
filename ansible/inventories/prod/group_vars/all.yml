@@ -4,3 +4,7 @@ common_timezone: "Europe/Moscow"
 # Общие каталоги проекта на сервере приложения.
 app_base_dir: /opt/bulletins
 app_network_name: bulletins-net
+
+# Подсеть Yandex Cloud, в которой работают обе ВМ.
+# Из неё разрешён доступ к метрикам (node-exporter, /actuator/).
+monitoring_subnet_cidr: "10.130.0.0/24"

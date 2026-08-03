@@ -17,6 +17,10 @@
     - role: postgres
       tags: [setup, postgres]
 
+    # Системные метрики хоста.
+    - role: node_exporter
+      tags: [setup, node_exporter, metrics]
+
     # Приложение из ghcr.io.
     - role: app
       tags: [deploy, app]

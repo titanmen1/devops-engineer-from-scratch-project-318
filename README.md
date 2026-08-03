@@ -23,13 +23,21 @@ Pull request'ы в этот репозиторий не принимаются �
 (подсеть `10.130.0.0/24`), 2 vCPU × 20%, 2 ГБ RAM, диск HDD 20 ГБ, Ubuntu 24.04.
 Хранилище картинок — бакет Object Storage `bulletins-318-media`.
 
-| Что | Адрес |
-|---|---|
-| Приложение (Nginx) | http://158.160.188.73 |
-| Приложение напрямую | http://158.160.188.73:8080 |
-| Health-check | http://158.160.188.73:9090/actuator/health |
-| Метрики приложения | http://158.160.188.73:9090/actuator/prometheus |
-| Бакет с картинками | https://storage.yandexcloud.net/bulletins-318-media |
+| Что | Адрес | Доступ |
+|---|---|---|
+| Приложение (Nginx) | http://158.160.188.73 | из интернета |
+| Приложение напрямую | http://158.160.188.73:8080 | из интернета |
+| Health-check | http://10.130.0.29/actuator/health | подсеть `10.130.0.0/24` |
+| Метрики приложения | http://10.130.0.29/actuator/prometheus | подсеть `10.130.0.0/24` |
+| Метрики хоста | http://10.130.0.29/node-metrics | подсеть `10.130.0.0/24` |
+| Бакет с картинками | https://storage.yandexcloud.net/bulletins-318-media | из интернета |
+
+Порты метрик наружу не публикуются: приложение отдаёт management-порт `9090`
+только на `127.0.0.1`, Node Exporter слушает `127.0.0.1:9100`. Наружу их
+проксирует Nginx, разрешая доступ только с самой машины и из подсети
+`10.130.0.0/24`, где будет стоять сервер мониторинга. Публичный IP в Yandex Cloud
+транслируется one-to-one на внутренний, поэтому привязка экспортера к внутреннему
+адресу защиты не даёт — только loopback.
 
 ## Структура репозитория
 
@@ -43,7 +51,7 @@ Pull request'ы в этот репозиторий не принимаются �
 │   │       ├── all.yml
 │   │       └── app                     # настройки сервера приложения + vault
 │   ├── playbooks/site.yml              # основной плейбук
-│   └── roles                           # common, postgres, app, nginx
+│   └── roles                           # common, postgres, node_exporter, app, nginx
 ├── Makefile                            # команды подготовки и деплоя
 ├── requirements.yml                    # роли и коллекции Ansible
 └── README.md
@@ -120,14 +128,77 @@ make deploy    # приложение и Nginx
 | `STORAGE_S3_*` | параметры Object Storage из vault |
 | `JDK_JAVA_OPTIONS` | `-Xmx512m` — ВМ минимальной конфигурации |
 
+## Метрики
+
+Собираются два источника: Node Exporter (состояние хоста) и Spring Actuator через
+Micrometer (состояние приложения). Оба попадут в Prometheus на шаге 3.
+
+### Системные метрики (Node Exporter, `/node-metrics`)
+
+| Категория | Метрики | Назначение |
+|---|---|---|
+| CPU | `node_load1`, `node_load5`, `node_load15`, `node_cpu_seconds_total` | загрузка и распределение времени CPU по режимам |
+| Память | `node_memory_MemTotal_bytes`, `node_memory_MemAvailable_bytes`, `node_memory_SwapFree_bytes` | доступная память, признак нехватки RAM |
+| Диски | `node_filesystem_size_bytes`, `node_filesystem_avail_bytes`, `node_disk_io_time_seconds_total` | свободное место и нагрузка на диск |
+| Сеть | `node_network_receive_bytes_total`, `node_network_transmit_bytes_total`, `node_network_up` | трафик и состояние интерфейсов |
+| Процессы | `node_procs_running`, `node_procs_blocked`, `node_forks_total` | очередь выполнения, заблокированные процессы |
+| Системные сервисы | `node_systemd_unit_state`, `node_systemd_units` | состояние юнитов systemd (`active`/`failed`) |
+| Время работы | `node_boot_time_seconds`, `node_time_seconds` | аптайм и расхождение часов |
+
+### Метрики приложения (Actuator, `/actuator/prometheus`)
+
+| Категория | Метрики | Назначение |
+|---|---|---|
+| HTTP | `http_server_requests_seconds_count`, `http_server_requests_seconds_sum`, `http_server_requests_seconds_max` | RPS, задержки и коды ответов по эндпоинтам |
+| JVM: память | `jvm_memory_used_bytes`, `jvm_memory_max_bytes`, `jvm_memory_usage_after_gc` | утечки и давление на heap |
+| JVM: сборка мусора | `jvm_gc_pause_seconds_count`, `jvm_gc_pause_seconds_sum`, `jvm_gc_memory_promoted_bytes` | паузы GC |
+| JVM: потоки | `jvm_threads_live_threads`, `jvm_threads_peak_threads`, `jvm_threads_states_threads` | утечки потоков |
+| Пул БД | `hikaricp_connections_active`, `hikaricp_connections_idle`, `hikaricp_connections_pending`, `hikaricp_connections_timeout_total` | исчерпание пула соединений к PostgreSQL |
+| Процесс | `process_uptime_seconds`, `process_cpu_usage`, `process_files_open_files` | аптайм, потребление CPU, файловые дескрипторы |
+| Система | `system_cpu_usage`, `system_cpu_count`, `system_load_average_1m` | нагрузка глазами JVM |
+| Логи | `logback_events_total` | количество записей по уровням, основа алерта на всплеск `ERROR` |
+| Tomcat | `tomcat_sessions_active_current_sessions`, `tomcat_sessions_rejected_sessions_total` | активные сессии |
+
+Все метрики приложения помечены тегами `application="bulletins"` и
+`environment="prod"` — по ним удобно фильтровать в Prometheus и Grafana.
+
+### Логи Nginx
+
+Access-лог пишется в JSON (`log_format json_combined`) в `/var/log/nginx/access.log`
+и содержит `@timestamp`, `status`, `request_time`, `upstream_response_time`,
+`upstream_addr` — на шаге 7 его заберёт Promtail без дополнительного парсинга.
+Error-лог остаётся в текстовом формате: JSON для него Nginx не поддерживает.
+
 ## Проверка результата
 
+Снаружи доступны только приложение и статика:
+
 ```bash
-curl -I http://158.160.188.73/                            # статика через Nginx
-curl http://158.160.188.73:9090/actuator/health           # {"status":"UP"}
-curl http://158.160.188.73:8080/api/bulletins             # API приложения
-make logs                                                 # логи контейнера
+curl -I http://158.160.188.73/                  # статика через Nginx, 200
+curl http://158.160.188.73/api/bulletins        # API приложения, 200
+curl -o /dev/null -w '%{http_code}\n' \
+     http://158.160.188.73/actuator/health      # 403 — метрики закрыты снаружи
+make logs                                       # логи контейнера приложения
 ```
 
-Плейбук сам дожидается ответа `200` от `/actuator/health`, поэтому неуспешный
-запуск приложения приводит к падению `make deploy`.
+Метрики проверяются с самой машины или из подсети мониторинга:
+
+```bash
+ssh ubuntu@158.160.188.73
+
+curl -s http://10.130.0.29/actuator/health                       # {"status":"UP"}
+curl -s http://10.130.0.29/actuator/prometheus | head            # метрики приложения
+curl -s http://10.130.0.29/node-metrics | grep '^node_load1'     # метрики хоста
+curl -s http://10.130.0.29/node-metrics | grep -c '^node_systemd_unit_state'
+tail -1 /var/log/nginx/access.log                                # JSON access-лог
+```
+
+Те же проверки одной командой с рабочей машины:
+
+```bash
+cd ansible
+ansible app -m shell -a "curl -s http://10.130.0.29/actuator/prometheus | head" --become
+```
+
+Плейбук сам дожидается ответа `200` от `/actuator/health` и от `/metrics`
+Node Exporter, поэтому неуспешный запуск приводит к падению `make deploy`.
