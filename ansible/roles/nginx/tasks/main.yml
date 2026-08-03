@@ -52,3 +52,8 @@
     dest: /etc/nginx/sites-enabled/bulletins.conf
     state: link
   notify: Reload nginx
+
+# Экспортеры, которые идут следом, читают stub_status,
+# поэтому конфиг должен примениться до их запуска.
+- name: Apply nginx configuration before dependent roles
+  ansible.builtin.meta: flush_handlers

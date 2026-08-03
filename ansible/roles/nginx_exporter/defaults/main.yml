@@ -1,0 +1,12 @@
+---
+nginx_exporter_image: nginx/nginx-prometheus-exporter:1.4.1
+nginx_exporter_container_name: nginx-exporter
+nginx_exporter_restart_policy: unless-stopped
+
+# Как и остальные экспортеры, слушает только loopback:
+# наружу метрики отдаёт Nginx с фильтрацией по подсети мониторинга.
+nginx_exporter_listen_address: "127.0.0.1"
+nginx_exporter_port: 9113
+
+# Откуда экспортер читает статистику Nginx.
+nginx_exporter_scrape_uri: "http://127.0.0.1/stub_status"

@@ -29,6 +29,10 @@
     - role: nginx
       tags: [deploy, nginx]
 
+    # Метрики Nginx: роль идёт после nginx, ей нужен настроенный stub_status.
+    - role: nginx_exporter
+      tags: [deploy, nginx_exporter, metrics]
+
 - name: Monitoring server
   hosts: monitoring
   become: true

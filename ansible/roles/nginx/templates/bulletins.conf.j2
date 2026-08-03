@@ -45,6 +45,29 @@
     }
 {% endif %}
 
+{% if nginx_stub_status_enabled | bool %}
+    # Статистика Nginx для экспортера. Доступна только с самой машины.
+    location = {{ nginx_stub_status_path }} {
+        stub_status;
+        allow 127.0.0.1;
+        deny all;
+        access_log off;
+    }
+{% endif %}
+
+{% if nginx_exporter_enabled | bool %}
+    # Метрики Nginx: экспортер слушает только loopback.
+    location = {{ nginx_exporter_metrics_path }} {
+{% for cidr in nginx_metrics_allowed_cidrs %}
+        allow {{ cidr }};
+{% endfor %}
+        deny all;
+
+{{ proxy_headers() }}
+        proxy_pass http://127.0.0.1:{{ nginx_exporter_port }}/metrics;
+    }
+{% endif %}
+
 {% if nginx_serve_static | bool %}
     root {{ nginx_static_root }};
     index {{ nginx_static_index }};

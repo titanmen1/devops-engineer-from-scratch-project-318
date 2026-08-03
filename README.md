@@ -30,6 +30,8 @@ Pull request'ы в этот репозиторий не принимаются �
 | Health-check | http://10.130.0.29/actuator/health | подсеть `10.130.0.0/24` |
 | Метрики приложения | http://10.130.0.29/actuator/prometheus | подсеть `10.130.0.0/24` |
 | Метрики хоста | http://10.130.0.29/node-metrics | подсеть `10.130.0.0/24` |
+| Метрики Nginx | http://10.130.0.29/nginx-metrics | подсеть `10.130.0.0/24` |
+| Статистика Nginx (`stub_status`) | http://127.0.0.1/stub_status | только с самой машины |
 | Бакет с картинками | https://storage.yandexcloud.net/bulletins-318-media | из интернета |
 | Prometheus | http://158.160.185.126:9090 | из интернета |
 | Prometheus: таргеты | http://158.160.185.126:9090/targets | из интернета |
@@ -59,7 +61,7 @@ Pull request'ы в этот репозиторий не принимаются �
 │   │       └── monitoring              # таргеты Prometheus и стек наблюдаемости
 │   ├── playbooks/site.yml              # основной плейбук: app + monitoring
 │   └── roles                           # common, postgres, node_exporter, app,
-│                                       # nginx, prometheus, grafana
+│                                       # nginx, nginx_exporter, prometheus, grafana
 ├── Makefile                            # команды подготовки и деплоя
 ├── requirements.yml                    # роли и коллекции Ansible
 └── README.md
@@ -152,6 +154,7 @@ make deploy    # приложение и Nginx
 | `prometheus` | `localhost:9090` | `/metrics` |
 | `node` | `10.130.0.29:80` | `/node-metrics` |
 | `bulletins-app` | `10.130.0.29:80` | `/actuator/prometheus` |
+| `nginx` | `10.130.0.29:80` | `/nginx-metrics` |
 
 Правила алертинга — `ansible/roles/prometheus/templates/alert_rules.yml.j2`,
 пороги вынесены в переменные роли (`alert_cpu_threshold`, `alert_disk_threshold`
@@ -206,6 +209,50 @@ Provisioning перечитывает файлы каждые 30 секунд, �
 ![Системные ресурсы](assets/grafana-system-resources.png)
 
 ![Состояние приложения](assets/grafana-application-overview.png)
+
+## Nginx
+
+Reverse proxy отдаёт собственную статистику через `stub_status`, её читает
+`nginx-prometheus-exporter` (роль `nginx_exporter`, контейнер в сети хоста).
+Экспортер слушает `127.0.0.1:9113`, наружу метрики проксирует сам Nginx по
+`/nginx-metrics` с фильтром по подсети мониторинга — порт экспортера закрыт.
+
+| Метрика | Что показывает |
+|---|---|
+| `nginx_up` | доступен ли `stub_status` |
+| `nginx_connections_active` | активные соединения |
+| `nginx_connections_reading` / `_writing` / `_waiting` | соединения по фазам обработки |
+| `nginx_connections_accepted` / `_handled` | принятые и обработанные соединения |
+| `nginx_http_requests_total` | суммарное число HTTP-запросов |
+
+`stub_status` открытого Nginx не отдаёт ни коды ответов, ни время обработки —
+это возможности коммерческого Nginx Plus. Поэтому на дашборде
+[Bulletins — Nginx](http://158.160.185.126:3000/d/bulletins-nginx) коды ответов и
+задержка берутся из метрик приложения, а разбор по URL и времени ответа самого
+прокси доступен через JSON access-лог в Loki.
+
+Проверка:
+
+```bash
+# с сервера приложения — статистика Nginx
+ssh ubuntu@158.160.188.73 'curl -s http://127.0.0.1/stub_status'
+# Active connections: 4
+# server accepts handled requests
+#  190 190 688
+# Reading: 0 Writing: 1 Waiting: 3
+
+# метрики экспортера через Nginx (из подсети мониторинга)
+ssh ubuntu@158.160.188.73 'curl -s http://10.130.0.29/nginx-metrics | grep ^nginx_'
+
+# и в Prometheus
+curl -s 'http://158.160.185.126:9090/api/v1/query?query=nginx_connections_active' | jq '.data.result[0].value[1]'
+```
+
+Конфигурация Prometheus проверяется `promtool` прямо в плейбуке —
+`promtool check config` и `promtool check rules` выполняются внутри контейнера,
+и деплой падает при ошибке.
+
+![Nginx](assets/grafana-nginx.png)
 
 ## Алертинг
 

@@ -66,6 +66,22 @@
 - name: Flush handlers so config changes apply before checks
   ansible.builtin.meta: flush_handlers
 
+- name: Validate prometheus config with promtool
+  community.docker.docker_container_exec:
+    container: "{{ prometheus_container_name }}"
+    command: promtool check config /etc/prometheus/prometheus.yml
+  register: prometheus_promtool
+  changed_when: false
+  failed_when: prometheus_promtool.rc != 0
+
+- name: Validate alert rules with promtool
+  community.docker.docker_container_exec:
+    container: "{{ prometheus_container_name }}"
+    command: promtool check rules /etc/prometheus/alert_rules.yml
+  register: prometheus_promtool_rules
+  changed_when: false
+  failed_when: prometheus_promtool_rules.rc != 0
+
 - name: Wait for prometheus to become ready
   ansible.builtin.uri:
     url: "http://127.0.0.1:{{ prometheus_port }}/-/ready"

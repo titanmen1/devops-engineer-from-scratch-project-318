@@ -29,3 +29,13 @@ nginx_metrics_allowed_cidrs:
 nginx_node_exporter_enabled: true
 nginx_node_exporter_port: 9100
 nginx_node_metrics_path: "/node-metrics"
+
+# Статистика самого Nginx для nginx-prometheus-exporter.
+# stub_status отдаётся только localhost — его читает экспортер на этой же машине.
+nginx_stub_status_enabled: true
+nginx_stub_status_path: "/stub_status"
+
+# Проброс метрик nginx-prometheus-exporter, который слушает только на loopback.
+nginx_exporter_enabled: true
+nginx_exporter_port: 9113
+nginx_exporter_metrics_path: "/nginx-metrics"
