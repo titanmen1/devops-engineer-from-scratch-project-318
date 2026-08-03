@@ -1,0 +1,18 @@
+---
+loki_image: grafana/loki:3.3.2
+loki_container_name: loki
+loki_restart_policy: unless-stopped
+
+loki_base_dir: /opt/monitoring/loki
+loki_config_dir: "{{ loki_base_dir }}/config"
+loki_data_dir: "{{ loki_base_dir }}/data"
+
+loki_network_name: monitoring
+loki_port: 3100
+
+# Образ работает от пользователя loki (uid 10001).
+loki_uid: 10001
+loki_gid: 10001
+
+# Сколько хранить логи.
+loki_retention_period: 168h

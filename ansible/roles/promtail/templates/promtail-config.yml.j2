@@ -1,0 +1,82 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+  log_level: info
+
+positions:
+  filename: /var/lib/promtail/positions.yaml
+
+clients:
+  - url: "{{ promtail_loki_url }}"
+
+scrape_configs:
+  # Логи контейнеров: приложение пишет JSON в stdout, Docker складывает
+  # их в json-file, Promtail находит контейнеры через docker_sd.
+  - job_name: containers
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 15s
+    relabel_configs:
+      - source_labels: ["__meta_docker_container_name"]
+        regex: "/(.*)"
+        target_label: container
+      - source_labels: ["__meta_docker_container_log_stream"]
+        target_label: stream
+      - target_label: job
+        replacement: containers
+      - target_label: env
+        replacement: "{{ promtail_env }}"
+      - target_label: host
+        replacement: "{{ promtail_host }}"
+    pipeline_stages:
+      # Из JSON приложения достаём имя сервиса и время события.
+      - json:
+          expressions:
+            app: app
+            environment: environment
+            timestamp: '"@timestamp"'
+      - labels:
+          app:
+      - timestamp:
+          source: timestamp
+          format: RFC3339Nano
+          action_on_failure: skip
+
+  # Access-лог Nginx уже в JSON — разбираем код ответа и время обработки.
+  - job_name: nginx-access
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: nginx-access
+          app: nginx
+          env: "{{ promtail_env }}"
+          host: "{{ promtail_host }}"
+          __path__: "{{ promtail_nginx_access_log }}"
+    pipeline_stages:
+      - json:
+          expressions:
+            status: status
+            request_method: request_method
+            request_uri: request_uri
+            request_time: request_time
+            timestamp: '"@timestamp"'
+      - labels:
+          status:
+          request_method:
+      - timestamp:
+          source: timestamp
+          format: RFC3339
+          action_on_failure: skip
+
+  # Error-лог Nginx остаётся текстовым: JSON для него Nginx не поддерживает.
+  - job_name: nginx-error
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: nginx-error
+          app: nginx
+          env: "{{ promtail_env }}"
+          host: "{{ promtail_host }}"
+          __path__: "{{ promtail_nginx_error_log }}"

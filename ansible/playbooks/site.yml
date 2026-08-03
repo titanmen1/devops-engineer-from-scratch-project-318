@@ -33,6 +33,10 @@
     - role: nginx_exporter
       tags: [deploy, nginx_exporter, metrics]
 
+    # Отправка логов приложения и Nginx в Loki.
+    - role: promtail
+      tags: [deploy, promtail, logs]
+
 - name: Monitoring server
   hosts: monitoring
   become: true
@@ -50,6 +54,10 @@
     # Сбор и хранение метрик.
     - role: prometheus
       tags: [deploy, prometheus, monitoring]
+
+    # Хранение логов.
+    - role: loki
+      tags: [deploy, loki, logs]
 
     # Визуализация и алертинг.
     - role: grafana

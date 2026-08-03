@@ -8,7 +8,7 @@
 
 | Роль | Хост | Адреса | Состав |
 |---|---|---|---|
-| `app` | `app1` | `158.160.188.73` / `10.130.0.29` | приложение в Docker, PostgreSQL, Nginx, Node Exporter |
+| `app` | `app1` | `158.160.188.73` / `10.130.0.29` | приложение, PostgreSQL, Nginx, Node Exporter, Nginx Exporter, Promtail |
 | `monitoring` | `mon1` | `158.160.185.126` / `10.130.0.10` | Prometheus, Grafana, Loki |
 
 Исходный код приложения: [titanmen1/project-devops-deploy](https://github.com/titanmen1/project-devops-deploy).
@@ -61,7 +61,8 @@ Pull request'ы в этот репозиторий не принимаются �
 │   │       └── monitoring              # таргеты Prometheus и стек наблюдаемости
 │   ├── playbooks/site.yml              # основной плейбук: app + monitoring
 │   └── roles                           # common, postgres, node_exporter, app,
-│                                       # nginx, nginx_exporter, prometheus, grafana
+│                                       # nginx, nginx_exporter, promtail, prometheus,
+│                                       # loki, grafana
 ├── Makefile                            # команды подготовки и деплоя
 ├── requirements.yml                    # роли и коллекции Ansible
 └── README.md
@@ -253,6 +254,70 @@ curl -s 'http://158.160.185.126:9090/api/v1/query?query=nginx_connections_active
 и деплой падает при ошибке.
 
 ![Nginx](assets/grafana-nginx.png)
+
+## Логи
+
+Логи собираются Promtail на сервере приложения и уходят в Loki на сервере
+наблюдаемости. Оба конфига шаблонизированы Ansible.
+
+| Компонент | Где | Как работает |
+|---|---|---|
+| Promtail | `app1`, контейнер в сети хоста | читает логи контейнеров через `docker_sd` и файлы Nginx, отправляет на `10.130.0.10:3100` |
+| Loki | `mon1`, контейнер + volume `/opt/monitoring/loki/data` | хранит логи 7 дней, порт `3100` закрыт снаружи security group'ой |
+
+Потоки и лейблы:
+
+| Job | Источник | Лейблы |
+|---|---|---|
+| `containers` | stdout контейнеров (JSON-логи приложения) | `app`, `env`, `host`, `container`, `stream` |
+| `nginx-access` | `/var/log/nginx/access.log` (JSON) | `app`, `env`, `host`, `status`, `request_method` |
+| `nginx-error` | `/var/log/nginx/error.log` (текст) | `app`, `env`, `host` |
+
+Код ответа и метод вынесены в лейблы, поэтому фильтровать запросы можно без
+разбора JSON. Приложение **не пишет поле `level`** в JSON-логах (проверено на
+потоке записей), поэтому фильтр по уровню логирования строится либо по тексту
+сообщения, либо по метрике `logback_events_total{level="error"}` в Prometheus —
+там уровни доступны.
+
+### Готовые LogQL-запросы
+
+Собраны на дашборде [Bulletins — логи](http://158.160.185.126:3000/d/bulletins-logs):
+
+```logql
+{job="containers", app="bulletins"}                          # все логи приложения
+{job="containers", app="bulletins"} |= "Exception"           # поиск ошибок по тексту
+{job="nginx-access", status=~"[45].."}                       # неуспешные запросы
+{job="nginx-access"} | json | request_time > 1               # медленные запросы
+{job="nginx-error"}                                          # ошибки Nginx
+sum by (status) (rate({job="nginx-access"}[5m]))             # RPS по кодам ответа
+sum(count_over_time({job="nginx-access", status=~"5.."}[5m])) # всплеск 5xx
+```
+
+На последнем запросе построен алерт «Всплеск 5xx в логах Nginx».
+
+### Проверка доставки логов
+
+Плейбук выполняет её сам: после старта Loki роль дожидается появления потоков
+`containers` и `nginx-access`, иначе деплой падает. Вручную:
+
+```bash
+# какие потоки дошли до Loki
+ssh ubuntu@158.160.185.126 'curl -s http://127.0.0.1:3100/loki/api/v1/label/job/values'
+# {"status":"success","data":["containers","nginx-access","nginx-error"]}
+
+# записать тестовую строку и найти её в Loki
+ssh ubuntu@158.160.188.73 'logger -t bulletins-test "проверка доставки логов"'
+curl -s -G 'http://158.160.185.126:3000/api/datasources/proxy/uid/loki/loki/api/v1/query_range' \
+     --data-urlencode 'query={job="containers"} |= "проверка"'
+```
+
+Порт Loki снаружи закрыт — проверить можно так:
+
+```bash
+nc -z -w 5 158.160.185.126 3100 || echo "порт закрыт, как и задумано"
+```
+
+![Логи](assets/grafana-logs.png)
 
 ## Алертинг
 

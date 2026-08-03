@@ -1,0 +1,81 @@
+---
+- name: Ensure monitoring network exists
+  community.docker.docker_network:
+    name: "{{ loki_network_name }}"
+    state: present
+
+- name: Ensure loki config directory exists
+  ansible.builtin.file:
+    path: "{{ loki_config_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Ensure loki data directory exists
+  ansible.builtin.file:
+    path: "{{ loki_data_dir }}"
+    state: directory
+    owner: "{{ loki_uid }}"
+    group: "{{ loki_gid }}"
+    mode: "0755"
+
+- name: Deploy loki config
+  ansible.builtin.template:
+    src: loki-config.yml.j2
+    dest: "{{ loki_config_dir }}/loki-config.yml"
+    mode: "0644"
+  notify: Restart loki
+
+- name: Pull loki image
+  community.docker.docker_image:
+    name: "{{ loki_image }}"
+    source: pull
+
+- name: Run loki container
+  community.docker.docker_container:
+    name: "{{ loki_container_name }}"
+    image: "{{ loki_image }}"
+    state: started
+    restart_policy: "{{ loki_restart_policy }}"
+    user: "{{ loki_uid }}:{{ loki_gid }}"
+    # Порт нужен Promtail с сервера приложения; снаружи он закрыт
+    # security group облака.
+    published_ports:
+      - "{{ loki_port }}:3100"
+    volumes:
+      - "{{ loki_config_dir }}:/etc/loki:ro"
+      - "{{ loki_data_dir }}:/loki"
+    networks:
+      - name: "{{ loki_network_name }}"
+    command:
+      - "-config.file=/etc/loki/loki-config.yml"
+    log_driver: json-file
+    log_options:
+      max-size: "10m"
+      max-file: "3"
+
+- name: Flush handlers so config changes apply before checks
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for loki to become ready
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ loki_port }}/ready"
+    status_code: 200
+  register: loki_ready
+  until: loki_ready.status == 200
+  retries: 30
+  delay: 5
+  changed_when: false
+
+# End-to-end проверка: логи с сервера приложения действительно доходят.
+- name: Check that logs from app server arrive
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ loki_port }}/loki/api/v1/label/job/values"
+    return_content: true
+  register: loki_labels
+  until:
+    - loki_labels.json.data is defined
+    - "'containers' in (loki_labels.json.data | default([]))"
+    - "'nginx-access' in (loki_labels.json.data | default([]))"
+  retries: 30
+  delay: 5
+  changed_when: false

@@ -50,8 +50,9 @@ grafana_admin_password: "{{ vault_grafana_admin_password }}"
 # Prometheus и Grafana в одной docker-сети, обращение по имени контейнера.
 grafana_prometheus_url: "http://prometheus:9090"
 
-# Loki появится на шаге с логами.
-grafana_loki_enabled: false
+# Loki и Grafana в одной docker-сети, обращение по имени контейнера.
+grafana_loki_enabled: true
+grafana_loki_url: "http://loki:3100"
 
 # --- Алертинг ---------------------------------------------------------------
 # Канал уведомлений — email. SMTP-сервер в учебном проекте не подключён:

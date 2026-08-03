@@ -25,12 +25,15 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: prometheus
+            datasourceUid: {{ rule.datasource | default('prometheus') }}
             model:
               refId: A
               editorMode: code
               expr: '{{ rule.expr }}'
               instant: true
+{% if rule.datasource | default('prometheus') == 'loki' %}
+              queryType: instant
+{% endif %}
               intervalMs: 1000
               maxDataPoints: 43200
           - refId: C

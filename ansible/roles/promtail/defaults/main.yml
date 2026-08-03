@@ -1,0 +1,18 @@
+---
+promtail_image: grafana/promtail:3.3.2
+promtail_container_name: promtail
+promtail_restart_policy: unless-stopped
+
+promtail_base_dir: /opt/promtail
+promtail_config_dir: "{{ promtail_base_dir }}/config"
+promtail_positions_dir: "{{ promtail_base_dir }}/positions"
+
+# Куда отправлять логи.
+promtail_loki_url: "http://127.0.0.1:3100/loki/api/v1/push"
+
+# Лейблы, общие для всех потоков.
+promtail_env: prod
+promtail_host: "{{ inventory_hostname }}"
+
+promtail_nginx_access_log: /var/log/nginx/access.log
+promtail_nginx_error_log: /var/log/nginx/error.log

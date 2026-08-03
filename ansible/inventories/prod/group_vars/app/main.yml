@@ -58,6 +58,12 @@ app_env:
 node_exporter_listen_address: "127.0.0.1"
 node_exporter_port: 9100
 
+# --- Promtail ---------------------------------------------------------------
+# Логи уходят на сервер наблюдаемости по внутреннему адресу.
+promtail_loki_url: "http://{{ hostvars['mon1'].private_ip }}:3100/loki/api/v1/push"
+promtail_env: prod
+promtail_host: app1
+
 # --- Nginx ------------------------------------------------------------------
 nginx_server_name: "{{ ansible_host }}"
 nginx_backend_port: 8080

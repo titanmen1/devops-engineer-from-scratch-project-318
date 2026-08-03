@@ -1,0 +1,67 @@
+---
+- name: Ensure promtail directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ promtail_config_dir }}"
+    - "{{ promtail_positions_dir }}"
+
+- name: Deploy promtail config
+  ansible.builtin.template:
+    src: promtail-config.yml.j2
+    dest: "{{ promtail_config_dir }}/promtail-config.yml"
+    mode: "0644"
+  notify: Restart promtail
+
+- name: Pull promtail image
+  community.docker.docker_image:
+    name: "{{ promtail_image }}"
+    source: pull
+
+- name: Run promtail container
+  community.docker.docker_container:
+    name: "{{ promtail_container_name }}"
+    image: "{{ promtail_image }}"
+    state: started
+    restart_policy: "{{ promtail_restart_policy }}"
+    # Читает логи контейнеров и Nginx, поэтому работает от root.
+    user: root
+    volumes:
+      - "{{ promtail_config_dir }}:/etc/promtail:ro"
+      - "{{ promtail_positions_dir }}:/var/lib/promtail"
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - "/var/lib/docker/containers:/var/lib/docker/containers:ro"
+      - "/var/log/nginx:/var/log/nginx:ro"
+    # Loki слушает на сервере мониторинга, до него нужен доступ по сети хоста.
+    network_mode: host
+    command:
+      - "-config.file=/etc/promtail/promtail-config.yml"
+    log_driver: json-file
+    log_options:
+      max-size: "10m"
+      max-file: "3"
+
+- name: Flush handlers so config changes apply before checks
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for promtail to become ready
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9080/ready"
+    status_code: 200
+  register: promtail_ready
+  until: promtail_ready.status == 200
+  retries: 20
+  delay: 3
+  changed_when: false
+
+- name: Check that promtail found log targets
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9080/targets"
+    return_content: true
+  register: promtail_targets
+  until: "'nginx-access' in promtail_targets.content"
+  retries: 10
+  delay: 3
+  changed_when: false

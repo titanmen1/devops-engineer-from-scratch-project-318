@@ -92,6 +92,18 @@ grafana_alert_rules:
     summary: "Заканчивается оперативная память"
     description: "Свободной памяти меньше 15% в течение пяти минут."
 
+  # Алерт по логам: всплеск ответов 5xx в access-логе Nginx.
+  - uid: bulletins-log-5xx
+    title: "Всплеск 5xx в логах Nginx"
+    datasource: loki
+    expr: 'sum(count_over_time({job="nginx-access", status=~"5.."}[5m]))'
+    evaluator: gt
+    threshold: 5
+    for: 2m
+    severity: critical
+    summary: "В логах Nginx много ответов 5xx"
+    description: "За последние пять минут в access-логе больше пяти ответов 5xx."
+
   - uid: bulletins-low-disk
     title: "Заканчивается место на диске"
     expr: 'min(node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100'
