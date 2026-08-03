@@ -14,3 +14,6 @@ terraform/
 
 # Артефакты браузерной автоматизации
 .playwright-mcp/
+
+# Кэш ansible-lint / ansible-compat
+.ansible/
