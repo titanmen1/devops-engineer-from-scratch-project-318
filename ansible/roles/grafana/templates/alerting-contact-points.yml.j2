@@ -1,0 +1,12 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: {{ grafana_contact_point_name }}
+    receivers:
+      - uid: ops-email
+        type: email
+        settings:
+          addresses: "{{ grafana_alert_email }}"
+          singleEmail: true
+          subject: "[{{ '{{ .Status | toUpper }}' }}] {{ '{{ .CommonLabels.alertname }}' }}"

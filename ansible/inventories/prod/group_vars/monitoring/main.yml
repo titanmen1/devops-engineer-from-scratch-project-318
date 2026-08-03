@@ -45,3 +45,10 @@ grafana_prometheus_url: "http://prometheus:9090"
 
 # Loki появится на шаге с логами.
 grafana_loki_enabled: false
+
+# --- Алертинг ---------------------------------------------------------------
+# Канал уведомлений — email. SMTP-сервер в учебном проекте не подключён:
+# правила реально срабатывают и видны в интерфейсе, отправка писем отключена.
+grafana_contact_point_name: ops-email
+grafana_alert_email: "{{ vault_alert_email }}"
+grafana_smtp_enabled: false

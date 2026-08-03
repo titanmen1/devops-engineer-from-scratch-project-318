@@ -26,3 +26,78 @@ grafana_loki_url: "http://loki:3100"
 # Анонимный просмотр удобен проверяющему: дашборды открываются без логина,
 # а изменить что-либо можно только под админом.
 grafana_anonymous_access: true
+
+# --- Алертинг ---------------------------------------------------------------
+grafana_contact_point_name: ops-email
+grafana_alert_email: "ops@example.com"
+
+# SMTP-сервера в проекте нет: contact point описан и виден в интерфейсе,
+# правила реально переходят в Firing, но письма никуда не уходят.
+grafana_smtp_enabled: false
+grafana_smtp_host: "smtp.example.com:587"
+grafana_smtp_user: ""
+grafana_smtp_password: ""
+grafana_smtp_from_address: "grafana@example.com"
+
+grafana_alert_rules:
+  - uid: bulletins-app-down
+    title: "Приложение недоступно"
+    expr: 'up{job="bulletins-app"}'
+    evaluator: lt
+    threshold: 1
+    for: 1m
+    severity: critical
+    no_data_state: Alerting
+    summary: "Приложение не отвечает"
+    description: "Actuator приложения недоступен более минуты — контейнер упал или сервер недоступен."
+
+  - uid: bulletins-metrics-missing
+    title: "Нет метрик от сервера приложения"
+    expr: 'up{job="node"}'
+    evaluator: lt
+    threshold: 1
+    for: 2m
+    severity: critical
+    no_data_state: Alerting
+    summary: "Node Exporter не отдаёт метрики"
+    description: "Метрики хоста не поступают более двух минут."
+
+  - uid: bulletins-http-errors
+    title: "Рост ошибок 5xx"
+    expr: '(sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) or vector(0)) / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 0.001) * 100'
+    evaluator: gt
+    threshold: 5
+    for: 2m
+    severity: critical
+    summary: "Приложение отдаёт ошибки"
+    description: "Доля ответов 5xx превышает 5% в течение двух минут."
+
+  - uid: bulletins-high-cpu
+    title: "Высокая загрузка CPU"
+    expr: '100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)'
+    evaluator: gt
+    threshold: 85
+    for: 5m
+    severity: warning
+    summary: "CPU перегружен"
+    description: "Загрузка процессора выше 85% в течение пяти минут."
+
+  - uid: bulletins-low-memory
+    title: "Мало свободной памяти"
+    expr: 'min(node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100'
+    evaluator: lt
+    threshold: 15
+    for: 5m
+    severity: warning
+    summary: "Заканчивается оперативная память"
+    description: "Свободной памяти меньше 15% в течение пяти минут."
+
+  - uid: bulletins-low-disk
+    title: "Заканчивается место на диске"
+    expr: 'min(node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100'
+    evaluator: lt
+    threshold: 20
+    for: 5m
+    severity: critical
+    summary: "Мало места на диске"
+    description: "На корневом разделе осталось менее 20% свободного места."

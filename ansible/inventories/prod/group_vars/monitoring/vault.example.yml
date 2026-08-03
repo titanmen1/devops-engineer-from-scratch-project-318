@@ -1,0 +1,9 @@
+---
+# Шаблон секретов сервера наблюдаемости. Реальные значения хранятся
+# в vault.yml, зашифрованном ansible-vault (см. `make vault-edit-monitoring`).
+
+vault_grafana_admin_user: admin
+vault_grafana_admin_password: change_me
+
+# Получатель уведомлений об алертах.
+vault_alert_email: ops@example.com

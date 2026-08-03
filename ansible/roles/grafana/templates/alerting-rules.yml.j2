@@ -1,0 +1,64 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: bulletins
+    folder: Bulletins
+    interval: 1m
+    rules:
+{% for rule in grafana_alert_rules %}
+      - uid: {{ rule.uid }}
+        title: "{{ rule.title }}"
+        condition: C
+        for: {{ rule.for }}
+        noDataState: {{ rule.no_data_state | default('NoData') }}
+        execErrState: Alerting
+        isPaused: false
+        labels:
+          severity: {{ rule.severity }}
+          service: bulletins
+        annotations:
+          summary: "{{ rule.summary }}"
+          description: "{{ rule.description }}"
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              editorMode: code
+              expr: '{{ rule.expr }}'
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              datasource:
+                type: __expr__
+                uid: __expr__
+              conditions:
+                - type: query
+                  evaluator:
+                    type: {{ rule.evaluator }}
+                    params:
+                      - {{ rule.threshold }}
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+{% endfor %}

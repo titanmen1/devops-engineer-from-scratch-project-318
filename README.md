@@ -207,6 +207,78 @@ Provisioning перечитывает файлы каждые 30 секунд, �
 
 ![Состояние приложения](assets/grafana-application-overview.png)
 
+## Алертинг
+
+Правила, контактная точка и политика маршрутизации разворачиваются provisioning'ом
+из шаблонов роли `grafana` — в интерфейсе ничего настраивать не нужно:
+
+| Файл | Что описывает |
+|---|---|
+| `ansible/roles/grafana/templates/alerting-rules.yml.j2` | правила (генерируются из списка `grafana_alert_rules`) |
+| `ansible/roles/grafana/templates/alerting-contact-points.yml.j2` | контактная точка `ops-email` |
+| `ansible/roles/grafana/templates/alerting-policies.yml.j2` | политика: `critical` уведомляет быстрее и повторяется чаще |
+
+Сами правила описаны данными в `ansible/roles/grafana/defaults/main.yml`
+(`grafana_alert_rules`), адрес получателя лежит в vault (`vault_alert_email`):
+
+| Правило | Условие | Severity | `for` |
+|---|---|---|---|
+| Приложение недоступно | `up{job="bulletins-app"} < 1` | critical | 1m |
+| Нет метрик от сервера приложения | `up{job="node"} < 1` | critical | 2m |
+| Рост ошибок 5xx | доля 5xx > 5% | critical | 2m |
+| Высокая загрузка CPU | > 85% | warning | 5m |
+| Мало свободной памяти | < 15% | warning | 5m |
+| Заканчивается место на диске | < 20% на `/` | critical | 5m |
+
+Те же события продублированы правилами Prometheus
+(`ansible/roles/prometheus/templates/alert_rules.yml.j2`) — они видны на странице
+http://158.160.185.126:9090/alerts.
+
+### Канал уведомлений
+
+Контактная точка `ops-email` типа email создана и видна в
+[Contact points](http://158.160.185.126:3000/alerting/notifications).
+**SMTP-сервер в проекте намеренно не подключён** (`grafana_smtp_enabled: false`):
+правила реально вычисляются и переходят в `Firing`, но письма не отправляются.
+Чтобы включить реальную доставку, достаточно задать в
+`ansible/inventories/prod/group_vars/monitoring/main.yml`:
+
+```yaml
+grafana_smtp_enabled: true
+grafana_smtp_host: "smtp.example.com:587"
+grafana_smtp_user: "{{ vault_smtp_user }}"
+grafana_smtp_password: "{{ vault_smtp_password }}"
+```
+
+и выполнить `make deploy`.
+
+### Где смотреть и как проверить
+
+- список правил и их состояние — http://158.160.185.126:3000/alerting/list
+- сработавшие уведомления — http://158.160.185.126:3000/alerting/groups
+
+Триггернуть тестовый алерт можно, остановив приложение — через минуту правило
+«Приложение недоступно» перейдёт в `Firing`:
+
+```bash
+cd ansible
+ansible app -m shell -a "docker stop bulletins" --become     # ломаем
+# ждём ~1 минуту, смотрим http://158.160.185.126:3000/alerting/list
+ansible app -m shell -a "docker start bulletins" --become    # чиним
+```
+
+Проверка состояния правил через API:
+
+```bash
+curl -s -u admin:<пароль> \
+  'http://158.160.185.126:3000/api/prometheus/grafana/api/v1/rules' \
+  | jq '.data.groups[].rules[] | {name, state}'
+```
+
+Так выглядит сработавший алерт (приложение было остановлено на время проверки):
+
+![Сработавший алерт](assets/grafana-alert-firing.png)
+
 ## Метрики
 
 Собираются два источника: Node Exporter (состояние хоста) и Spring Actuator через

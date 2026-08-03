@@ -12,6 +12,7 @@
   loop:
     - "{{ grafana_provisioning_dir }}/datasources"
     - "{{ grafana_provisioning_dir }}/dashboards"
+    - "{{ grafana_provisioning_dir }}/alerting"
     - "{{ grafana_dashboards_dir }}"
 
 - name: Ensure grafana data directory exists
@@ -34,6 +35,17 @@
     src: dashboards.yml.j2
     dest: "{{ grafana_provisioning_dir }}/dashboards/dashboards.yml"
     mode: "0644"
+  notify: Restart grafana
+
+- name: Provision alerting
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ grafana_provisioning_dir }}/alerting/{{ item }}"
+    mode: "0644"
+  loop:
+    - alerting-contact-points.yml
+    - alerting-policies.yml
+    - alerting-rules.yml
   notify: Restart grafana
 
 - name: Copy dashboards
@@ -69,6 +81,11 @@
       GF_AUTH_ANONYMOUS_ENABLED: "{{ grafana_anonymous_access | string | lower }}"
       GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
       GF_SERVER_ROOT_URL: "http://{{ ansible_host }}:{{ grafana_port }}"
+      GF_SMTP_ENABLED: "{{ grafana_smtp_enabled | string | lower }}"
+      GF_SMTP_HOST: "{{ grafana_smtp_host }}"
+      GF_SMTP_USER: "{{ grafana_smtp_user }}"
+      GF_SMTP_PASSWORD: "{{ grafana_smtp_password }}"
+      GF_SMTP_FROM_ADDRESS: "{{ grafana_smtp_from_address }}"
     log_driver: json-file
     log_options:
       max-size: "10m"

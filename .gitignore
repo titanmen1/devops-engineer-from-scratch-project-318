@@ -11,3 +11,6 @@ terraform/
 # IDE и системные файлы
 .idea/
 .DS_Store
+
+# Артефакты браузерной автоматизации
+.playwright-mcp/
