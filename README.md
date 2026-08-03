@@ -6,10 +6,10 @@
 Проект разворачивает приложение «доска объявлений» и стек наблюдаемости поверх него.
 Инфраструктура состоит из двух виртуальных машин в Yandex Cloud:
 
-| Роль | Хост | Состав |
-|---|---|---|
-| `app` | `app1` | приложение в Docker, PostgreSQL, Nginx, экспортеры |
-| `monitoring` | `mon1` | Prometheus, Grafana, Loki *(появится на шаге 3)* |
+| Роль | Хост | Адреса | Состав |
+|---|---|---|---|
+| `app` | `app1` | `158.160.188.73` / `10.130.0.29` | приложение в Docker, PostgreSQL, Nginx, Node Exporter |
+| `monitoring` | `mon1` | `158.160.185.126` / `10.130.0.10` | Prometheus, Grafana, Loki |
 
 Исходный код приложения: [titanmen1/project-devops-deploy](https://github.com/titanmen1/project-devops-deploy).
 Образ собирается в CI и публикуется в GitHub Container Registry:
@@ -31,6 +31,9 @@ Pull request'ы в этот репозиторий не принимаются �
 | Метрики приложения | http://10.130.0.29/actuator/prometheus | подсеть `10.130.0.0/24` |
 | Метрики хоста | http://10.130.0.29/node-metrics | подсеть `10.130.0.0/24` |
 | Бакет с картинками | https://storage.yandexcloud.net/bulletins-318-media | из интернета |
+| Prometheus | http://158.160.185.126:9090 | из интернета |
+| Prometheus: таргеты | http://158.160.185.126:9090/targets | из интернета |
+| Prometheus: правила | http://158.160.185.126:9090/alerts | из интернета |
 
 Порты метрик наружу не публикуются: приложение отдаёт management-порт `9090`
 только на `127.0.0.1`, Node Exporter слушает `127.0.0.1:9100`. Наружу их
@@ -49,9 +52,11 @@ Pull request'ы в этот репозиторий не принимаются �
 │   │   ├── hosts.ini                   # группы app и monitoring
 │   │   └── group_vars                  # переменные окружения prod
 │   │       ├── all.yml
-│   │       └── app                     # настройки сервера приложения + vault
-│   ├── playbooks/site.yml              # основной плейбук
-│   └── roles                           # common, postgres, node_exporter, app, nginx
+│   │       ├── app                     # настройки сервера приложения + vault
+│   │       └── monitoring              # таргеты Prometheus и стек наблюдаемости
+│   ├── playbooks/site.yml              # основной плейбук: app + monitoring
+│   └── roles                           # common, postgres, node_exporter, app,
+│                                       # nginx, prometheus
 ├── Makefile                            # команды подготовки и деплоя
 ├── requirements.yml                    # роли и коллекции Ansible
 └── README.md
@@ -128,10 +133,44 @@ make deploy    # приложение и Nginx
 | `STORAGE_S3_*` | параметры Object Storage из vault |
 | `JDK_JAVA_OPTIONS` | `-Xmx512m` — ВМ минимальной конфигурации |
 
+## Prometheus
+
+Развёрнут на `mon1` в контейнере, конфиг и данные лежат в отдельных каталогах
+(`/opt/monitoring/prometheus/{config,data}`), срок хранения метрик — 15 дней.
+Список таргетов задаётся в `ansible/inventories/prod/group_vars/monitoring/main.yml`
+(`prometheus_scrape_targets`) и разворачивается в конфиг шаблоном, поэтому новый
+экспортер добавляется одной записью в переменных.
+
+Метрики забираются с сервера приложения через Nginx по внутреннему адресу — сами
+порты экспортеров наружу закрыты:
+
+| Job | Таргет | Путь |
+|---|---|---|
+| `prometheus` | `localhost:9090` | `/metrics` |
+| `node` | `10.130.0.29:80` | `/node-metrics` |
+| `bulletins-app` | `10.130.0.29:80` | `/actuator/prometheus` |
+
+Правила алертинга — `ansible/roles/prometheus/templates/alert_rules.yml.j2`,
+пороги вынесены в переменные роли (`alert_cpu_threshold`, `alert_disk_threshold`
+и другие). Группа `infrastructure` следит за доступностью таргетов, CPU, памятью,
+диском и упавшими systemd-юнитами; группа `application` — за доступностью
+приложения, долей 5xx, задержками, всплеском ERROR-логов и пулом соединений к БД.
+
+Проверка, что все таргеты живы:
+
+```bash
+curl -s 'http://158.160.185.126:9090/api/v1/query?query=up' \
+  | jq '.data.result[] | {job: .metric.job, up: .value[1]}'
+```
+
+Ожидаемый результат — `up = 1` у всех трёх job'ов, то же видно на странице
+http://158.160.185.126:9090/targets. Плейбук выполняет эту проверку сам и падает,
+если хотя бы один таргет не отвечает.
+
 ## Метрики
 
 Собираются два источника: Node Exporter (состояние хоста) и Spring Actuator через
-Micrometer (состояние приложения). Оба попадут в Prometheus на шаге 3.
+Micrometer (состояние приложения).
 
 ### Системные метрики (Node Exporter, `/node-metrics`)
 

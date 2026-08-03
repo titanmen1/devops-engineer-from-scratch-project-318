@@ -1,0 +1,98 @@
+groups:
+  - name: infrastructure
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Таргет {{ '{{ $labels.job }}' }} недоступен"
+          description: "{{ '{{ $labels.instance }}' }} не отвечает более 2 минут."
+
+      - alert: HostHighCpuLoad
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > {{ alert_cpu_threshold }}
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокая загрузка CPU на {{ '{{ $labels.instance }}' }}"
+          description: "CPU занят более {{ alert_cpu_threshold }}% в течение 5 минут."
+
+      - alert: HostLowMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes * 100 < {{ alert_memory_threshold }}
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Мало свободной памяти на {{ '{{ $labels.instance }}' }}"
+          description: "Доступно менее {{ alert_memory_threshold }}% оперативной памяти."
+
+      - alert: HostLowDiskSpace
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} * 100 < {{ alert_disk_threshold }}
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Заканчивается место на {{ '{{ $labels.instance }}' }}"
+          description: "На корневом разделе осталось менее {{ alert_disk_threshold }}%."
+
+      - alert: SystemdUnitFailed
+        expr: node_systemd_unit_state{state="failed"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Сервис {{ '{{ $labels.name }}' }} в состоянии failed"
+          description: "systemd-юнит на {{ '{{ $labels.instance }}' }} завершился с ошибкой."
+
+  - name: application
+    rules:
+      - alert: ApplicationDown
+        expr: up{job="bulletins-app"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Приложение недоступно"
+          description: "Actuator приложения не отвечает более 2 минут."
+
+      - alert: ApplicationHighErrorRate
+        expr: |
+          sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+          / sum(rate(http_server_requests_seconds_count[5m])) * 100 > {{ alert_http_error_rate }}
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Много ответов 5xx"
+          description: "Доля ошибок сервера превышает {{ alert_http_error_rate }}%."
+
+      - alert: ApplicationErrorLogsSpike
+        expr: rate(logback_events_total{level="error"}[5m]) > {{ alert_error_logs_rate }}
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Всплеск ERROR в логах приложения"
+          description: "Приложение пишет более {{ alert_error_logs_rate }} ошибок в секунду."
+
+      - alert: ApplicationHighLatency
+        expr: |
+          sum(rate(http_server_requests_seconds_sum[5m]))
+          / sum(rate(http_server_requests_seconds_count[5m])) > {{ alert_latency_seconds }}
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокая задержка ответов"
+          description: "Среднее время ответа превышает {{ alert_latency_seconds }} с."
+
+      - alert: DatabasePoolExhausted
+        expr: hikaricp_connections_pending > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Пул соединений к БД исчерпан"
+          description: "Есть запросы, ожидающие свободного соединения к PostgreSQL."

@@ -28,3 +28,21 @@
     # Reverse proxy и раздача статики.
     - role: nginx
       tags: [deploy, nginx]
+
+- name: Monitoring server
+  hosts: monitoring
+  become: true
+  gather_facts: true
+
+  roles:
+    # Базовая подготовка: пакеты, таймзона.
+    - role: common
+      tags: [setup, common]
+
+    # Docker и docker compose.
+    - role: geerlingguy.docker
+      tags: [setup, docker]
+
+    # Сбор и хранение метрик.
+    - role: prometheus
+      tags: [deploy, prometheus, monitoring]

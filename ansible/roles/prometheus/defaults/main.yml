@@ -1,0 +1,31 @@
+---
+prometheus_image: prom/prometheus:v3.1.0
+prometheus_container_name: prometheus
+prometheus_restart_policy: unless-stopped
+
+prometheus_base_dir: /opt/monitoring/prometheus
+prometheus_config_dir: "{{ prometheus_base_dir }}/config"
+prometheus_data_dir: "{{ prometheus_base_dir }}/data"
+
+prometheus_network_name: monitoring
+prometheus_port: 9090
+prometheus_retention_time: 15d
+prometheus_scrape_interval: 15s
+
+# Образ работает от пользователя nobody, каталог данных должен принадлежать ему.
+prometheus_uid: 65534
+prometheus_gid: 65534
+
+prometheus_external_labels:
+  cluster: bulletins
+  environment: prod
+
+prometheus_scrape_targets: []
+
+# Пороги правил алертинга.
+alert_cpu_threshold: 85
+alert_memory_threshold: 15
+alert_disk_threshold: 20
+alert_http_error_rate: 5
+alert_error_logs_rate: 0.2
+alert_latency_seconds: 1.5

@@ -1,0 +1,36 @@
+---
+# --- Docker ----------------------------------------------------------------
+docker_edition: "ce"
+docker_packages_state: present
+docker_users:
+  - "{{ ansible_user }}"
+
+# --- Общее для стека наблюдаемости -----------------------------------------
+monitoring_base_dir: /opt/monitoring
+monitoring_network_name: monitoring
+
+# --- Prometheus -------------------------------------------------------------
+prometheus_port: 9090
+prometheus_retention_time: 15d
+
+# Таргеты описаны здесь: добавление нового экспортера не требует правки конфига.
+# Метрики сервера приложения отдаёт Nginx, порты экспортеров наружу закрыты.
+prometheus_scrape_targets:
+  - job_name: prometheus
+    metrics_path: /metrics
+    targets:
+      - "localhost:{{ prometheus_port }}"
+
+  - job_name: node
+    metrics_path: /node-metrics
+    targets:
+      - "{{ hostvars['app1'].private_ip }}:80"
+    labels:
+      instance_role: app
+
+  - job_name: bulletins-app
+    metrics_path: /actuator/prometheus
+    targets:
+      - "{{ hostvars['app1'].private_ip }}:80"
+    labels:
+      instance_role: app
