@@ -1,9 +1,11 @@
 ANSIBLE_DIR := ansible
 PLAYBOOK := playbooks/site.yml
+SMOKE_PLAYBOOK := playbooks/smoke.yml
 VAULT_FILE := inventories/prod/group_vars/app/vault.yml
 VAULT_FILE_MON := inventories/prod/group_vars/monitoring/vault.yml
 
-.PHONY: install ping setup deploy provision logs vault-create vault-edit vault-view lint
+.PHONY: install ping setup deploy provision logs vault-create vault-edit vault-view \
+	vault-edit-monitoring vault-view-monitoring lint smoke test
 
 # Установка зависимостей Ansible (роли и коллекции).
 install:
@@ -44,5 +46,13 @@ vault-edit-monitoring:
 vault-view-monitoring:
 	cd $(ANSIBLE_DIR) && ansible-vault view $(VAULT_FILE_MON)
 
+# Статический анализ плейбуков и ролей.
 lint:
-	ansible-lint $(ANSIBLE_DIR)
+	cd $(ANSIBLE_DIR) && ansible-lint playbooks roles
+
+# Проверка живости всего стека: приложение, метрики, дашборды, логи.
+smoke:
+	cd $(ANSIBLE_DIR) && ansible-playbook $(SMOKE_PLAYBOOK)
+
+# Полная проверка перед сдачей: линтер плюс smoke-тесты.
+test: lint smoke

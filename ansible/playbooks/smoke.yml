@@ -1,0 +1,138 @@
+---
+# Быстрая проверка, что весь стек жив. Запускается через `make smoke`.
+# Плейбук ничего не меняет: только опрашивает сервисы и печатает итог.
+
+- name: Application server smoke tests
+  hosts: app
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Приложение отвечает через Nginx
+      ansible.builtin.uri:
+        url: "http://{{ private_ip }}/"
+        status_code: 200
+      changed_when: false
+
+    - name: API приложения отвечает
+      ansible.builtin.uri:
+        url: "http://{{ private_ip }}/api/bulletins"
+        status_code: 200
+      changed_when: false
+
+    - name: Health-check приложения в состоянии UP
+      ansible.builtin.uri:
+        url: "http://{{ private_ip }}/actuator/health"
+        return_content: true
+      register: smoke_health
+      failed_when: smoke_health.json.status != "UP"
+      changed_when: false
+
+    - name: Метрики приложения отдаются
+      ansible.builtin.uri:
+        url: "http://{{ private_ip }}/actuator/prometheus"
+        return_content: true
+      register: smoke_app_metrics
+      failed_when: "'http_server_requests_seconds_count' not in smoke_app_metrics.content"
+      changed_when: false
+
+    - name: Метрики хоста отдаются
+      ansible.builtin.uri:
+        url: "http://{{ private_ip }}/node-metrics"
+        return_content: true
+      register: smoke_node_metrics
+      failed_when: "'node_load1' not in smoke_node_metrics.content"
+      changed_when: false
+
+    - name: Метрики Nginx отдаются
+      ansible.builtin.uri:
+        url: "http://{{ private_ip }}/nginx-metrics"
+        return_content: true
+      register: smoke_nginx_metrics
+      failed_when: "'nginx_up 1' not in smoke_nginx_metrics.content"
+      changed_when: false
+
+    - name: Метрики снаружи закрыты
+      ansible.builtin.uri:
+        url: "http://{{ ansible_host }}/actuator/health"
+        status_code: 403
+      changed_when: false
+
+    - name: Контейнеры запущены
+      community.docker.docker_container_info:
+        name: "{{ item }}"
+      register: smoke_containers
+      failed_when: not smoke_containers.exists or not smoke_containers.container.State.Running
+      changed_when: false
+      loop:
+        - bulletins
+        - bulletins-postgres
+        - node-exporter
+        - nginx-exporter
+        - promtail
+
+- name: Monitoring server smoke tests
+  hosts: monitoring
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Prometheus готов
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ prometheus_port }}/-/ready"
+        status_code: 200
+      changed_when: false
+
+    - name: Все таргеты Prometheus отвечают
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ prometheus_port }}/api/v1/query?query=up"
+        return_content: true
+      register: smoke_targets
+      failed_when:
+        - smoke_targets.json.data.result | length == 0
+          or (smoke_targets.json.data.result | rejectattr('value.1', 'equalto', '1') | list | length > 0)
+      changed_when: false
+
+    - name: Grafana отвечает
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ grafana_port }}/api/health"
+        return_content: true
+      register: smoke_grafana
+      failed_when: smoke_grafana.json.database != "ok"
+      changed_when: false
+
+    - name: Дашборды на месте
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ grafana_port }}/api/search?type=dash-db"
+        return_content: true
+      register: smoke_dashboards
+      failed_when: smoke_dashboards.json | length < 4
+      changed_when: false
+
+    - name: Loki готов
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ loki_port }}/ready"
+        status_code: 200
+      changed_when: false
+
+    - name: Логи с сервера приложения доходят
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ loki_port }}/loki/api/v1/label/job/values"
+        return_content: true
+      register: smoke_loki_labels
+      failed_when: "'containers' not in (smoke_loki_labels.json.data | default([]))"
+      changed_when: false
+
+    - name: Порт Loki закрыт снаружи
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ loki_port }}"
+        state: stopped
+        timeout: 5
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+    - name: Итог
+      ansible.builtin.debug:
+        msg: "Стек наблюдаемости работает: метрики, дашборды и логи на месте."

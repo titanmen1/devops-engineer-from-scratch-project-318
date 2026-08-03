@@ -9,6 +9,9 @@ docker_users:
 monitoring_base_dir: /opt/monitoring
 monitoring_network_name: monitoring
 
+# --- Loki -------------------------------------------------------------------
+loki_port: 3100
+
 # --- Prometheus -------------------------------------------------------------
 prometheus_port: 9090
 prometheus_retention_time: 15d

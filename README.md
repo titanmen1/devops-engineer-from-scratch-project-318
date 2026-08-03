@@ -40,12 +40,33 @@ Pull request'ы в этот репозиторий не принимаются �
 | Дашборд «Системные ресурсы» | http://158.160.185.126:3000/d/bulletins-system | из интернета |
 | Дашборд «Состояние приложения» | http://158.160.185.126:3000/d/bulletins-app | из интернета |
 
-Порты метрик наружу не публикуются: приложение отдаёт management-порт `9090`
-только на `127.0.0.1`, Node Exporter слушает `127.0.0.1:9100`. Наружу их
-проксирует Nginx, разрешая доступ только с самой машины и из подсети
-`10.130.0.0/24`, где будет стоять сервер мониторинга. Публичный IP в Yandex Cloud
-транслируется one-to-one на внутренний, поэтому привязка экспортера к внутреннему
-адресу защиты не даёт — только loopback.
+### Порты
+
+| Хост | Порт | Сервис | Откуда доступен | Чем ограничен |
+|---|---|---|---|---|
+| `app1` | 22 | SSH | из интернета | — |
+| `app1` | 80 | Nginx | из интернета | — |
+| `app1` | 8080 | приложение напрямую | из интернета | — |
+| `app1` | 9090 | Actuator приложения | только `127.0.0.1` | публикация Docker на loopback |
+| `app1` | 9100 | Node Exporter | только `127.0.0.1` | `--web.listen-address` |
+| `app1` | 9113 | Nginx Exporter | только `127.0.0.1` | `--web.listen-address` |
+| `app1` | 9080 | Promtail | только `127.0.0.1` | конфиг Promtail |
+| `mon1` | 22 | SSH | из интернета | security group |
+| `mon1` | 9090 | Prometheus | из интернета | security group |
+| `mon1` | 3000 | Grafana | из интернета | security group |
+| `mon1` | 3100 | Loki | только подсеть `10.130.0.0/24` | security group |
+
+Метрики экспортеров наружу отдаёт Nginx по путям `/actuator/`, `/node-metrics`
+и `/nginx-metrics`, разрешая доступ только с самой машины и из подсети
+`10.130.0.0/24`. Публичный IP в Yandex Cloud транслируется one-to-one на
+внутренний, поэтому привязка экспортера к внутреннему адресу защиты не даёт —
+только loopback либо security group.
+
+### Канал оповещений
+
+Алерты Grafana уходят в контактную точку `ops-email` (email, адрес в vault).
+SMTP-сервер в учебном проекте не подключён — подробности в разделе
+[Алертинг](#алертинг).
 
 ## Структура репозитория
 
@@ -53,17 +74,21 @@ Pull request'ы в этот репозиторий не принимаются �
 .
 ├── ansible
 │   ├── ansible.cfg                     # конфигурация Ansible
+│   ├── .ansible-lint                   # правила линтера
 │   ├── inventories/prod
 │   │   ├── hosts.ini                   # группы app и monitoring
 │   │   └── group_vars                  # переменные окружения prod
 │   │       ├── all.yml
 │   │       ├── app                     # настройки сервера приложения + vault
-│   │       └── monitoring              # таргеты Prometheus и стек наблюдаемости
-│   ├── playbooks/site.yml              # основной плейбук: app + monitoring
+│   │       └── monitoring              # стек наблюдаемости + vault
+│   ├── playbooks
+│   │   ├── site.yml                    # основной плейбук: app + monitoring
+│   │   └── smoke.yml                   # проверка живости стека
 │   └── roles                           # common, postgres, node_exporter, app,
-│                                       # nginx, nginx_exporter, promtail, prometheus,
-│                                       # loki, grafana
-├── Makefile                            # команды подготовки и деплоя
+│                                       # nginx, nginx_exporter, promtail,
+│                                       # prometheus, loki, grafana
+├── assets                              # скриншоты дашбордов и алерта
+├── Makefile                            # команды подготовки, деплоя и проверок
 ├── requirements.yml                    # роли и коллекции Ansible
 └── README.md
 ```
@@ -73,8 +98,30 @@ Pull request'ы в этот репозиторий не принимаются �
 - Ansible 2.15+
 - Make
 - SSH-ключ, добавленный на ВМ (`~/.ssh/ssh-key-yandex-cloud`)
+- `ansible-lint` — для `make lint`
 
-## Развёртывание
+## Развёртывание с нуля
+
+### 0. Подготовить инфраструктуру и ключи
+
+Что нужно до запуска плейбуков:
+
+1. SSH-ключ, которым Ansible будет ходить на серверы:
+
+   ```bash
+   ssh-keygen -t rsa -b 2048 -f ~/.ssh/ssh-key-yandex-cloud -C ubuntu
+   ```
+
+2. Две ВМ в Yandex Cloud в одной подсети (зона `ru-central1-d`): Ubuntu 24.04,
+   2 vCPU × 20%, 2 ГБ RAM, диск HDD 20 ГБ, пользователь `ubuntu` и публичная
+   часть ключа из шага 1. Одна машина — сервер приложения, вторая — наблюдаемость.
+3. Бакет Object Storage и сервисный аккаунт с ролью `storage.editor`, у которого
+   создан статический ключ доступа — приложение хранит там картинки объявлений.
+4. Форк [репозитория приложения](https://github.com/hexlet-components/project-devops-deploy)
+   с настроенным CI, публикующим образ в ghcr.io.
+
+Сервер наблюдаемости, бакет и сервисный аккаунт в этом проекте создавались
+OpenTofu; сама конфигурация в репозиторий не входит, так как задание её не требует.
 
 ### 1. Установить зависимости
 
@@ -91,7 +138,13 @@ make install
 ```ini
 [app]
 app1 ansible_host=158.160.188.73 private_ip=10.130.0.29
+
+[monitoring]
+mon1 ansible_host=158.160.185.126 private_ip=10.130.0.10
 ```
+
+Внутренний адрес используется для сбора метрик и отправки логов, публичный —
+для SSH и внешних проверок.
 
 ### 3. Создать файл с секретами
 
@@ -116,15 +169,51 @@ make vault-create
 
 Редактирование — `make vault-edit`, просмотр — `make vault-view`.
 
+Секреты сервера наблюдаемости лежат отдельно
+(`ansible/inventories/prod/group_vars/monitoring/vault.example.yml`):
+
+| Переменная | Назначение |
+|---|---|
+| `vault_grafana_admin_user` / `vault_grafana_admin_password` | администратор Grafana |
+| `vault_alert_email` | получатель уведомлений об алертах |
+
+Редактирование — `make vault-edit-monitoring`, просмотр — `make vault-view-monitoring`.
+
 ### 4. Проверить связь и развернуть
 
 ```bash
-make ping      # проверка SSH-доступа
+make ping      # проверка SSH-доступа к обоим серверам
 make setup     # базовые пакеты, Docker, PostgreSQL
-make deploy    # приложение и Nginx
+make deploy    # приложение, экспортеры, Prometheus, Grafana, Loki
 ```
 
-Полный прогон одной командой — `make provision`.
+Полный прогон одной командой — `make provision`. Плейбук идемпотентен: повторный
+запуск на развёрнутом стенде даёт `changed=0`.
+
+### 5. Убедиться, что всё работает
+
+```bash
+make smoke
+```
+
+Проверяет приложение, метрики, дашборды и доставку логов — подробности в разделе
+[Проверки](#проверки).
+
+## Команды
+
+| Команда | Что делает |
+|---|---|
+| `make install` | ставит роли и коллекции Ansible |
+| `make ping` | проверяет SSH-доступ к серверам |
+| `make setup` | базовая подготовка: пакеты, Docker, PostgreSQL, экспортеры |
+| `make deploy` | приложение, Nginx, Prometheus, Grafana, Loki |
+| `make provision` | полный прогон плейбука |
+| `make smoke` | проверка живости всего стека |
+| `make lint` | `ansible-lint` по плейбукам и ролям |
+| `make test` | `lint` + `smoke` |
+| `make logs` | последние строки логов контейнера приложения |
+| `make vault-*` | работа с секретами (`create`, `edit`, `view`) |
+| `make vault-*-monitoring` | секреты сервера наблюдаемости |
 
 ## Переменные окружения приложения
 
@@ -432,7 +521,39 @@ Access-лог пишется в JSON (`log_format json_combined`) в `/var/log/n
 `upstream_addr` — на шаге 7 его заберёт Promtail без дополнительного парсинга.
 Error-лог остаётся в текстовом формате: JSON для него Nginx не поддерживает.
 
-## Проверка результата
+## Проверки
+
+### Автоматические
+
+```bash
+make lint     # ansible-lint, профиль production
+make smoke    # живость всего стека
+make test     # то и другое
+```
+
+`make lint` проверяет плейбуки и роли по профилю `production`; роли из
+ansible-galaxy исключены в `ansible/.ansible-lint`, поскольку это чужой код.
+
+`make smoke` (`ansible/playbooks/smoke.yml`) ничего не меняет на серверах и
+проверяет шестнадцать вещей:
+
+| Сервер | Что проверяется |
+|---|---|
+| `app1` | приложение через Nginx, `/api/bulletins`, health в состоянии `UP` |
+| `app1` | отдаются метрики приложения, хоста и Nginx |
+| `app1` | `/actuator/` снаружи отвечает `403` |
+| `app1` | запущены контейнеры `bulletins`, `bulletins-postgres`, `node-exporter`, `nginx-exporter`, `promtail` |
+| `mon1` | Prometheus готов, **все** таргеты `up == 1` |
+| `mon1` | Grafana отвечает, дашбордов не меньше четырёх |
+| `mon1` | Loki готов, логи с сервера приложения доходят |
+| `mon1` | порт Loki закрыт снаружи |
+
+Кроме того, проверки встроены в сам деплой: плейбук дожидается `200` от
+`/actuator/health`, от `/metrics` Node Exporter и Nginx Exporter, прогоняет
+`promtool check config` и `promtool check rules`, убеждается, что все таргеты
+Prometheus отвечают, а Loki принимает логи. Любая неудача роняет `make deploy`.
+
+### Ручные
 
 Снаружи доступны только приложение и статика:
 
@@ -463,5 +584,29 @@ cd ansible
 ansible app -m shell -a "curl -s http://10.130.0.29/actuator/prometheus | head" --become
 ```
 
-Плейбук сам дожидается ответа `200` от `/actuator/health` и от `/metrics`
-Node Exporter, поэтому неуспешный запуск приводит к падению `make deploy`.
+Проверка мониторинга и логов:
+
+```bash
+# все таргеты живы
+curl -s 'http://158.160.185.126:9090/api/v1/query?query=up' \
+  | jq '.data.result[] | {job: .metric.job, up: .value[1]}'
+
+# дашборды на месте
+curl -s 'http://158.160.185.126:3000/api/search?type=dash-db' | jq '.[].title'
+
+# логи доходят до Loki
+ssh ubuntu@158.160.185.126 'curl -s http://127.0.0.1:3100/loki/api/v1/label/job/values'
+```
+
+Триггернуть алерт вручную можно остановкой приложения — процедура описана в
+разделе [Алертинг](#алертинг).
+
+## Скриншоты
+
+| Что | Файл |
+|---|---|
+| Системные ресурсы | [assets/grafana-system-resources.png](assets/grafana-system-resources.png) |
+| Состояние приложения | [assets/grafana-application-overview.png](assets/grafana-application-overview.png) |
+| Nginx | [assets/grafana-nginx.png](assets/grafana-nginx.png) |
+| Логи | [assets/grafana-logs.png](assets/grafana-logs.png) |
+| Сработавший алерт | [assets/grafana-alert-firing.png](assets/grafana-alert-firing.png) |

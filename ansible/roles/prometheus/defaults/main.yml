@@ -23,9 +23,9 @@ prometheus_external_labels:
 prometheus_scrape_targets: []
 
 # Пороги правил алертинга.
-alert_cpu_threshold: 85
-alert_memory_threshold: 15
-alert_disk_threshold: 20
-alert_http_error_rate: 5
-alert_error_logs_rate: 0.2
-alert_latency_seconds: 1.5
+prometheus_alert_cpu_threshold: 85
+prometheus_alert_memory_threshold: 15
+prometheus_alert_disk_threshold: 20
+prometheus_alert_http_error_rate: 5
+prometheus_alert_error_logs_rate: 0.2
+prometheus_alert_latency_seconds: 1.5

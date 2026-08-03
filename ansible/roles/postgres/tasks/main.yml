@@ -4,12 +4,12 @@
     name: "{{ postgres_network_name }}"
     state: present
 
-- name: Ensure postgres data directory exists
+# Права намеренно не задаются: postgres выставляет на каталоге данных 0700,
+# и принудительный mode ломал бы идемпотентность.
+- name: Ensure postgres data directory exists  # noqa: risky-file-permissions
   ansible.builtin.file:
     path: "{{ postgres_data_dir }}"
     state: directory
-  # Права намеренно не задаются: postgres выставляет на каталоге данных 0700,
-  # и принудительный mode ломал бы идемпотентность.
 
 - name: Pull postgres image
   community.docker.docker_image:

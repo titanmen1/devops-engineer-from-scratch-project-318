@@ -1,0 +1,11 @@
+---
+profile: production
+
+exclude_paths:
+  # Роли, установленные через ansible-galaxy: чужой код не наша зона ответственности.
+  - roles/geerlingguy.docker
+  - roles/geerlingguy.certbot
+
+skip_list:
+  # Имена задач на русском — осознанное решение, проект учебный.
+  - name[casing]
