@@ -1,0 +1,23 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: "{{ grafana_prometheus_url }}"
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: "15s"
+
+{% if grafana_loki_enabled | bool %}
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: "{{ grafana_loki_url }}"
+    editable: false
+    jsonData:
+      maxLines: 1000
+{% endif %}

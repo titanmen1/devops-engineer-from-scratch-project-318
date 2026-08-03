@@ -1,0 +1,28 @@
+---
+grafana_image: grafana/grafana:11.5.0
+grafana_container_name: grafana
+grafana_restart_policy: unless-stopped
+
+grafana_base_dir: /opt/monitoring/grafana
+grafana_data_dir: "{{ grafana_base_dir }}/data"
+grafana_provisioning_dir: "{{ grafana_base_dir }}/provisioning"
+grafana_dashboards_dir: "{{ grafana_base_dir }}/dashboards"
+
+grafana_network_name: monitoring
+grafana_port: 3000
+
+# Образ работает от пользователя grafana (uid 472).
+grafana_uid: 472
+grafana_gid: 0
+
+grafana_admin_user: admin
+grafana_admin_password: admin
+
+# Датасорсы. Loki включается на шаге с логами.
+grafana_prometheus_url: "http://prometheus:9090"
+grafana_loki_enabled: false
+grafana_loki_url: "http://loki:3100"
+
+# Анонимный просмотр удобен проверяющему: дашборды открываются без логина,
+# а изменить что-либо можно только под админом.
+grafana_anonymous_access: true

@@ -1,6 +1,7 @@
 ANSIBLE_DIR := ansible
 PLAYBOOK := playbooks/site.yml
 VAULT_FILE := inventories/prod/group_vars/app/vault.yml
+VAULT_FILE_MON := inventories/prod/group_vars/monitoring/vault.yml
 
 .PHONY: install ping setup deploy provision logs vault-create vault-edit vault-view lint
 
@@ -26,11 +27,22 @@ provision:
 logs:
 	cd $(ANSIBLE_DIR) && ansible app -a "docker logs --tail 100 bulletins" --become
 
+# Секреты сервера приложения: доступы к БД и Object Storage.
 vault-create:
 	cd $(ANSIBLE_DIR) && ansible-vault create $(VAULT_FILE)
+
 vault-edit:
 	cd $(ANSIBLE_DIR) && ansible-vault edit $(VAULT_FILE)
+
 vault-view:
 	cd $(ANSIBLE_DIR) && ansible-vault view $(VAULT_FILE)
+
+# Секреты сервера наблюдаемости: админ Grafana, токены уведомлений.
+vault-edit-monitoring:
+	cd $(ANSIBLE_DIR) && ansible-vault edit $(VAULT_FILE_MON)
+
+vault-view-monitoring:
+	cd $(ANSIBLE_DIR) && ansible-vault view $(VAULT_FILE_MON)
+
 lint:
 	ansible-lint $(ANSIBLE_DIR)

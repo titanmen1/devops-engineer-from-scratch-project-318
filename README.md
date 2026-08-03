@@ -34,6 +34,9 @@ Pull request'ы в этот репозиторий не принимаются �
 | Prometheus | http://158.160.185.126:9090 | из интернета |
 | Prometheus: таргеты | http://158.160.185.126:9090/targets | из интернета |
 | Prometheus: правила | http://158.160.185.126:9090/alerts | из интернета |
+| Grafana | http://158.160.185.126:3000 | из интернета |
+| Дашборд «Системные ресурсы» | http://158.160.185.126:3000/d/bulletins-system | из интернета |
+| Дашборд «Состояние приложения» | http://158.160.185.126:3000/d/bulletins-app | из интернета |
 
 Порты метрик наружу не публикуются: приложение отдаёт management-порт `9090`
 только на `127.0.0.1`, Node Exporter слушает `127.0.0.1:9100`. Наружу их
@@ -56,7 +59,7 @@ Pull request'ы в этот репозиторий не принимаются �
 │   │       └── monitoring              # таргеты Prometheus и стек наблюдаемости
 │   ├── playbooks/site.yml              # основной плейбук: app + monitoring
 │   └── roles                           # common, postgres, node_exporter, app,
-│                                       # nginx, prometheus
+│                                       # nginx, prometheus, grafana
 ├── Makefile                            # команды подготовки и деплоя
 ├── requirements.yml                    # роли и коллекции Ansible
 └── README.md
@@ -166,6 +169,43 @@ curl -s 'http://158.160.185.126:9090/api/v1/query?query=up' \
 Ожидаемый результат — `up = 1` у всех трёх job'ов, то же видно на странице
 http://158.160.185.126:9090/targets. Плейбук выполняет эту проверку сам и падает,
 если хотя бы один таргет не отвечает.
+
+## Grafana
+
+Развёрнута на `mon1` рядом с Prometheus, датасорсы и дашборды разворачиваются
+через provisioning — интерфейс руками настраивать не нужно.
+
+| Что | Значение |
+|---|---|
+| URL | http://158.160.185.126:3000 |
+| Логин администратора | `admin` |
+| Пароль | в vault, посмотреть — `make vault-view-monitoring` |
+| Просмотр без логина | включён (роль `Viewer`), менять что-либо можно только под админом |
+
+Датасорсы описаны в `ansible/roles/grafana/templates/datasources.yml.j2`:
+`Prometheus` (`http://prometheus:9090`, обращение по имени контейнера в общей
+docker-сети `monitoring`) и `Loki`, который включается переменной
+`grafana_loki_enabled` на шаге с логами.
+
+Дашборды лежат в репозитории как JSON:
+
+| Дашборд | Файл | Содержание |
+|---|---|---|
+| [Системные ресурсы](http://158.160.185.126:3000/d/bulletins-system) | `ansible/roles/grafana/files/dashboards/system-resources.json` | аптайм, CPU по режимам, load average, память, диски, сеть, процессы, упавшие systemd-юниты |
+| [Состояние приложения](http://158.160.185.126:3000/d/bulletins-app) | `ansible/roles/grafana/files/dashboards/application-overview.json` | доступность, RPS, коды ответов, эндпоинты, время ответа, память и потоки JVM, пул соединений к БД, логи по уровням |
+
+Обновление дашбордов после правки JSON:
+
+```bash
+make deploy          # либо точечно: cd ansible && ansible-playbook playbooks/site.yml --tags grafana
+```
+
+Provisioning перечитывает файлы каждые 30 секунд, поэтому изменения появляются
+без перезапуска контейнера.
+
+![Системные ресурсы](assets/grafana-system-resources.png)
+
+![Состояние приложения](assets/grafana-application-overview.png)
 
 ## Метрики
 

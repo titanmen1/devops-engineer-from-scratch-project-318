@@ -1,0 +1,101 @@
+---
+- name: Ensure monitoring network exists
+  community.docker.docker_network:
+    name: "{{ grafana_network_name }}"
+    state: present
+
+- name: Ensure grafana directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ grafana_provisioning_dir }}/datasources"
+    - "{{ grafana_provisioning_dir }}/dashboards"
+    - "{{ grafana_dashboards_dir }}"
+
+- name: Ensure grafana data directory exists
+  ansible.builtin.file:
+    path: "{{ grafana_data_dir }}"
+    state: directory
+    owner: "{{ grafana_uid }}"
+    group: "{{ grafana_gid }}"
+    mode: "0755"
+
+- name: Provision datasources
+  ansible.builtin.template:
+    src: datasources.yml.j2
+    dest: "{{ grafana_provisioning_dir }}/datasources/datasources.yml"
+    mode: "0644"
+  notify: Restart grafana
+
+- name: Provision dashboard provider
+  ansible.builtin.template:
+    src: dashboards.yml.j2
+    dest: "{{ grafana_provisioning_dir }}/dashboards/dashboards.yml"
+    mode: "0644"
+  notify: Restart grafana
+
+- name: Copy dashboards
+  ansible.builtin.copy:
+    src: "dashboards/"
+    dest: "{{ grafana_dashboards_dir }}/"
+    mode: "0644"
+
+- name: Pull grafana image
+  community.docker.docker_image:
+    name: "{{ grafana_image }}"
+    source: pull
+
+- name: Run grafana container
+  community.docker.docker_container:
+    name: "{{ grafana_container_name }}"
+    image: "{{ grafana_image }}"
+    state: started
+    restart_policy: "{{ grafana_restart_policy }}"
+    user: "{{ grafana_uid }}:{{ grafana_gid }}"
+    published_ports:
+      - "{{ grafana_port }}:3000"
+    volumes:
+      - "{{ grafana_data_dir }}:/var/lib/grafana"
+      - "{{ grafana_provisioning_dir }}:/etc/grafana/provisioning:ro"
+      - "{{ grafana_dashboards_dir }}:/var/lib/grafana/dashboards:ro"
+    networks:
+      - name: "{{ grafana_network_name }}"
+    env:
+      GF_SECURITY_ADMIN_USER: "{{ grafana_admin_user }}"
+      GF_SECURITY_ADMIN_PASSWORD: "{{ grafana_admin_password }}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "{{ grafana_anonymous_access | string | lower }}"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+      GF_SERVER_ROOT_URL: "http://{{ ansible_host }}:{{ grafana_port }}"
+    log_driver: json-file
+    log_options:
+      max-size: "10m"
+      max-file: "3"
+
+- name: Flush handlers so provisioning changes apply before checks
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for grafana to become healthy
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ grafana_port }}/api/health"
+    status_code: 200
+  register: grafana_health
+  until: grafana_health.json.database | default('') == "ok"
+  retries: 20
+  delay: 5
+  changed_when: false
+
+- name: Check that Prometheus datasource works
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ grafana_port }}/api/datasources/uid/prometheus/health"
+    user: "{{ grafana_admin_user }}"
+    password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    status_code: 200
+  register: grafana_ds
+  until: grafana_ds.json.status | default('') == "OK"
+  retries: 10
+  delay: 3
+  changed_when: false

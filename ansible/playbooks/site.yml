@@ -46,3 +46,7 @@
     # Сбор и хранение метрик.
     - role: prometheus
       tags: [deploy, prometheus, monitoring]
+
+    # Визуализация и алертинг.
+    - role: grafana
+      tags: [deploy, grafana, monitoring]
